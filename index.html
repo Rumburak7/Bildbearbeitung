@@ -207,6 +207,7 @@
     <div class="panel" style="--k:#f59e0b">
       <h3>📐 Kadr i obwódka</h3>
       <label><input type="checkbox" id="przytnij"> przytnij do obiektu</label>
+      <label title="Przy „Potnij na kawałki”: zaznaczone = wokół każdego kawałka zostaje biały pasek (jak naklejka). Odznaczone = cięcie dokładnie po brzegu obrazka"><input type="checkbox" id="ciecieBrzeg"> cięcie arkusza: zostaw biały brzeg</label>
       <label><span class="opis">margines</span> <input type="range" id="margines" min="0" max="25" value="5"> <span class="liczba" id="marginesTxt"></span></label>
       <select id="obw" title="Ramka dookoła wyciętego obiektu">
         <option value="brak">⭕ obwódka: bez zmian</option>
@@ -358,7 +359,7 @@
 </main>
 
 <footer>
-  <b>Usuwanie tła - autor Adam Bryks 2026</b><br>
+  <b>Usuwanie tła - autor Adam Bryks 2026 · v1.1</b><br>
   Wszystko liczy się w Twojej przeglądarce. Zdjęcia nie są nigdzie wysyłane. Model AI: BRIA RMBG-1.4 (do użytku prywatnego).
 </footer>
 
@@ -740,7 +741,7 @@ function odleglosci(w, h, pole){
 function srodkowa(t){ t.sort((a, b) => a - b); return t[t.length >> 1]; }
 
 // znajduje osobne rzeczy na jednolitym tle; zwraca kawałki {x,y,w,h,maska}
-function znajdzKawalki(px, w, h){
+function znajdzKawalki(px, w, h, zBrzegiem){
   const n = w * h, S = Math.max(w, h);
   // kolor tła = środkowa wartość z pikseli na brzegu zdjęcia
   const r = [], g = [], b = [];
@@ -782,7 +783,7 @@ function znajdzKawalki(px, w, h){
     x0[d] = Math.min(x0[d], x0[l]); y0[d] = Math.min(y0[d], y0[l]); x1[d] = Math.max(x1[d], x1[l]); y1[d] = Math.max(y1[d], y1[l]); } }
   const wynik = [];
   for (const d of duze){
-    const m = R2 - R1 + 2;
+    const m = zBrzegiem ? R2 - R1 + 2 : 2;     // ciasno: kadr tuż przy obrazku
     const X = Math.max(0, x0[d] - m), Y = Math.max(0, y0[d] - m);
     const W = Math.min(w - 1, x1[d] + m) - X + 1, H = Math.min(h - 1, y1[d] + m) - Y + 1;
     const wn = new Uint8Array(W * H);
@@ -791,8 +792,23 @@ function znajdzKawalki(px, w, h){
     const zew = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) zew[i] = wn[i] ? 0 : 1;
     const kz = kawalki(W, H, zew, false);
     for (let i = 0; i < W * H; i++){ const l = kz.lab[i]; if (l && !kz.brzeg[l]) wn[i] = 1; }
-    const dl = odleglosci(W, H, wn), maska = new Uint8Array(W * H), gr = R2 - R1 + 0.5;
-    for (let i = 0; i < W * H; i++){ const v = (gr - dl[i]) * 255; maska[i] = v <= 0 ? 0 : v >= 255 ? 255 : v; }
+    const maska = new Uint8Array(W * H);
+    if (zBrzegiem){
+      // stary sposób: dookoła zostaje pasek tła (biały brzeg naklejki)
+      const dl = odleglosci(W, H, wn), gr = R2 - R1 + 0.5;
+      for (let i = 0; i < W * H; i++){ const v = (gr - dl[i]) * 255; maska[i] = v <= 0 ? 0 : v >= 255 ? 255 : v; }
+    } else {
+      // ciasno: przy brzegu obrazka przezroczystość zależy od tego, jak bardzo kolor różni się od tła
+      const poza = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) poza[i] = wn[i] ? 0 : 1;
+      const dw = odleglosci(W, H, poza), pas = R1 + 3;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+        const i = y * W + x; if (!wn[i]) continue;
+        if (dw[i] > pas){ maska[i] = 255; continue; }
+        const j = 4 * ((Y + y) * w + X + x);
+        const dd = Math.max(Math.abs(px[j]-tr), Math.abs(px[j+1]-tg), Math.abs(px[j+2]-tb));
+        const v = (dd - 15) * 255 / 45; maska[i] = v <= 0 ? 0 : v >= 255 ? 255 : v;
+      }
+    }
     wynik.push({ x: X, y: Y, w: W, h: H, maska, cx: X + W / 2, cy: Y + H / 2 });
   }
   // kolejność jak przy czytaniu: rzędami od góry, w rzędzie od lewej
@@ -816,7 +832,7 @@ async function potnijArkusz(z){
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(bm, 0, 0); bm.close && bm.close();
     const px = ctx.getImageData(0, 0, w, h).data;
-    const czesci = znajdzKawalki(px, w, h);
+    const czesci = znajdzKawalki(px, w, h, $('#ciecieBrzeg').checked);
     if (czesci.length < 2){
       ustawStatus('Nie znalazłem kilku osobnych rzeczy. Tło musi być jednolite (np. białe), a rzeczy nie mogą się stykać.', 'blad');
       return;
