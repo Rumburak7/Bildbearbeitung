@@ -203,6 +203,7 @@
       <label title="Usuwa mgiełkę tła i wyostrza brzegi"><span class="opis">krawędzie</span> <input type="range" id="czysc" min="0" max="100" value="50"> <span class="liczba" id="czyscTxt"></span></label>
       <label title="Usuwa małe śmieci obok obiektu i zatyka małe dziurki w obiekcie"><span class="opis">drobiazgi</span> <input type="range" id="drobne" min="0" max="10" value="3"> <span class="liczba" id="drobneTxt"></span></label>
       <label title="Usuwa jasną/ciemną obwódkę tła na brzegach"><input type="checkbox" id="poswiata" checked> bez poświaty</label>
+      <label title="Dla logo i napisów: wszystko, co wyraźnie różni się kolorem od tła (ciemne litery, kolorowe znaki), zostaje całe – nawet jeśli AI uznało to za tło"><input type="checkbox" id="logo"> 🔤 logo / napisy (nie zjadaj liter)</label>
     </div>
     <div class="panel" style="--k:#f59e0b">
       <h3>📐 Kadr i obwódka</h3>
@@ -359,7 +360,7 @@
 </main>
 
 <footer>
-  <b>Usuwanie tła - autor Adam Bryks 2026 · v1.1</b><br>
+  <b>Usuwanie tła - autor Adam Bryks 2026 · v1.2</b><br>
   Wszystko liczy się w Twojej przeglądarce. Zdjęcia nie są nigdzie wysyłane. Model AI: BRIA RMBG-1.4 (do użytku prywatnego).
 </footer>
 
@@ -423,7 +424,7 @@ function zapiszUstawienia(){
   try{
     localStorage.setItem(ZAPIS, JSON.stringify({
       jakosc: $('#jakosc').value, czysc: $('#czysc').value, drobne: $('#drobne').value,
-      poswiata: $('#poswiata').checked, kolor: $('#kolor').value, margines: $('#margines').value,
+      poswiata: $('#poswiata').checked, logo: $('#logo').checked, kolor: $('#kolor').value, margines: $('#margines').value,
       cien: $('#cien').value, sila: $('#sila').value, autoZapis: $('#autoZapis').checked, wczytaj: $('#wczytaj').value,
       kier: document.querySelector('input[name=kier]:checked').value, dlugosc: $('#dlugosc').value,
       g1: $('#grad1').value, g2: $('#grad2').value, gk: $('#gradKier').value,
@@ -439,6 +440,7 @@ try{
   if (s.czysc != null) $('#czysc').value = s.czysc;
   if (s.drobne != null) $('#drobne').value = s.drobne;
   if (s.poswiata != null) $('#poswiata').checked = s.poswiata;
+  if (s.logo != null) $('#logo').checked = s.logo;
   if (s.kolor) $('#kolor').value = s.kolor;
   if (s.margines != null) $('#margines').value = s.margines;
   if (s.cien) $('#cien').value = s.cien;
@@ -897,13 +899,22 @@ function kawalki(w, h, pole, osiem){
 }
 
 function alfa(z, u){
-  const klucz = u.czysc + '|' + u.drobne;
+  const klucz = u.czysc + '|' + u.drobne + '|' + u.logo;
   if (z.alfaKlucz === klucz) return z.alfa;
   const { w, h, maska } = z, n = w * h, a = new Uint8Array(n);
   const lo = u.czysc * 0.6, hi = 255 - u.czysc * 0.6, sk = 255 / (hi - lo);
   for (let i = 0; i < n; i++){
     const v = maska[i];
     a[i] = v <= lo ? 0 : v >= hi ? 255 : (v - lo) * sk;
+  }
+  // logo / napisy: piksele wyraźnie innego koloru niż tło zostają (AI czasem zjada szare litery)
+  if (u.logo && z.tloKolor){
+    const [tr, tg, tb] = z.tloKolor, o = z.oryg;
+    for (let i = 0; i < n; i++){
+      const dd = Math.max(Math.abs(o[4*i]-tr), Math.abs(o[4*i+1]-tg), Math.abs(o[4*i+2]-tb));
+      const v = (dd - 70) * 255 / 50;
+      if (v > a[i]) a[i] = v >= 255 ? 255 : v;
+    }
   }
   if (u.drobne > 0){
     const min = n * u.drobne / 1000;
@@ -935,6 +946,7 @@ function ustawienia(){
     czysc: +$('#czysc').value,
     drobne: +$('#drobne').value,
     poswiata: $('#poswiata').checked,
+    logo: $('#logo').checked,
     przytnij: $('#przytnij').checked,
     cien: $('#cien').value,
     sila: $('#sila').value / 100,
@@ -2178,7 +2190,7 @@ $('#tloPlik').onchange = async () => {
 document.querySelector('input[name=tlo][value=obraz]').addEventListener('change', () => { if (!tloObraz) $('#tloPlik').click(); });
 (async () => { try{ const b = await bazaCzytaj('tloObraz'); if (b) await ustawTloObraz(b, (await bazaCzytaj('tloNazwa')) || ''); }catch(e){} })();
 ['#czysc', '#drobne', '#margines'].forEach(s => $(s).oninput = rysujWszystkie);
-['#poswiata', '#przytnij', '#cien'].forEach(s => $(s).onchange = rysujWszystkie);
+['#poswiata', '#logo', '#przytnij', '#cien'].forEach(s => $(s).onchange = rysujWszystkie);
 $('#sila').oninput = rysujWszystkie;
 ['#podpis', '#podpisGdzie', '#podpisWielkosc', '#podpisKolor'].forEach(s => $(s).addEventListener('change', () => { zapiszUstawienia(); rysujWszystkie(); }));
 $('#podpisTekst').addEventListener('input', () => { $('#podpis').checked = true; zapiszUstawienia(); rysujWszystkie(); });
